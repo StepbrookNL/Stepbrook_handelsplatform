@@ -6,7 +6,7 @@ const prisma = new PrismaClient();
 async function main() {
   const wachtwoord = await bcrypt.hash("welkom123", 10);
 
-  const admin = await prisma.user.upsert({
+  await prisma.user.upsert({
     where: { email: "beheerder@bedrijf.nl" },
     update: {},
     create: {
@@ -17,33 +17,52 @@ async function main() {
     },
   });
 
-  const jan = await prisma.user.upsert({
-    where: { email: "jan@voorbeeld.nl" },
-    update: {},
-    create: { email: "jan@voorbeeld.nl", name: "Jan de Vries", passwordHash: wachtwoord },
-  });
+  const houders = [
+    { number: 1, name: "Jan Bakker", email: "jan@voorbeeld.nl" },
+    { number: 2, name: "Sanne Jansen", email: "sanne@voorbeeld.nl" },
+    { number: 3, name: "Piet de Vries", email: "piet@voorbeeld.nl" },
+  ];
 
-  const sanne = await prisma.user.upsert({
-    where: { email: "sanne@voorbeeld.nl" },
-    update: {},
-    create: { email: "sanne@voorbeeld.nl", name: "Sanne Jansen", passwordHash: wachtwoord },
-  });
+  const gebruikers = {};
+  for (const houder of houders) {
+    const bestaand = await prisma.user.findUnique({ where: { email: houder.email } });
+    gebruikers[houder.number] =
+      bestaand ??
+      (await prisma.user.create({
+        data: {
+          email: houder.email,
+          name: houder.name,
+          passwordHash: wachtwoord,
+          holderNumber: houder.number,
+        },
+      }));
+  }
 
-  await prisma.certificate.upsert({
-    where: { number: 1 },
-    update: {},
-    create: { number: 1, shares: 100, ownerId: admin.id },
-  });
-  await prisma.certificate.upsert({
-    where: { number: 2 },
-    update: {},
-    create: { number: 2, shares: 100, ownerId: jan.id },
-  });
-  await prisma.certificate.upsert({
-    where: { number: 3 },
-    update: {},
-    create: { number: 3, shares: 50, ownerId: sanne.id },
-  });
+  const verdeling = { 1: [1, 2, 3, 4], 2: [5, 6, 7, 8], 3: [9, 10, 11, 12] };
+  for (const [nummer, certificaten] of Object.entries(verdeling)) {
+    for (const certNummer of certificaten) {
+      await prisma.certificate.upsert({
+        where: { number: certNummer },
+        update: { ownerId: gebruikers[nummer].id },
+        create: { number: certNummer, ownerId: gebruikers[nummer].id },
+      });
+    }
+  }
+
+  const bestaandeVeiling = await prisma.auction.findFirst();
+  if (!bestaandeVeiling) {
+    const nu = new Date();
+    await prisma.auction.create({
+      data: {
+        title: "Eerste veiling",
+        startAt: nu,
+        deadlineAt: new Date(nu.getTime() + 7 * 24 * 60 * 60 * 1000),
+        minPriceCents: 9000,
+        maxPriceCents: 11000,
+        status: "VOORBEREIDING",
+      },
+    });
+  }
 }
 
 main()
