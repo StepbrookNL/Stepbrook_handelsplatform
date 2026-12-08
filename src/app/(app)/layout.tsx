@@ -10,9 +10,9 @@ export default async function AppLayout({
   if (!user) redirect("/login");
   const links = [
     { href: "/dashboard", label: "Dashboard" },
-    { href: "/markt", label: "Markt" },
+    { href: "/veilingen", label: "Veilingen" },
     { href: "/register", label: "Register" },
-    ...(user.role === "ADMIN" ? [{ href: "/admin", label: "Beheer" }] : []),
+    ...(user.role === "ADMIN" ? [{ href: "/beheer", label: "Beheer" }] : []),
   ];
   return (
     <div className="min-h-screen">
@@ -37,7 +37,8 @@ export default async function AppLayout({
           <div className="flex items-center gap-3 text-sm">
             <span className="text-slate-600">
               {user.name}
-              {user.role === "ADMIN" ? " (beheerder)" : ""}
+              {user.holderNumber !== null ? ` (houdersnr. ${user.holderNumber})` : ""}
+              {user.role === "ADMIN" ? " — beheerder" : ""}
             </span>
             <form action={logout}>
               <button className="text-slate-500 underline hover:text-slate-900">

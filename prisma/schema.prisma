@@ -9,89 +9,104 @@ datasource db {
 
 enum Role {
   ADMIN
-  AANDEELHOUDER
+  HOUDER
 }
 
-enum ListingStatus {
-  OPEN
-  IN_ACCORD
-  GEANNULEERD
+enum AuctionStatus {
+  VOORBEREIDING
+  GEOPEND
+  AFGELOTEN
+  VERWERKT
 }
 
-enum BidStatus {
-  OPEN
-  GEACCEPTEERD
-  AFGEWEEZEN
-  INGETROKKEN
+enum OrderSide {
+  VERKOOP
+  KOOP
 }
 
-enum TransferStatus {
-  TER_GOEDKEURING
-  AFGEROND
-  AFGEWEZEN
+enum OrderType {
+  PRIJS
+  BESTENS
 }
 
 model User {
-  id           String       @id @default(cuid())
-  email        String       @unique
-  name         String
-  passwordHash String
-  role         Role         @default(AANDEELHOUDER)
-  certificates Certificate[]
-  listings     Listing[]
-  bids         Bid[]
-  transfersFrom Transfer[]  @relation("VanUser")
-  transfersTo   Transfer[]  @relation("NaarUser")
-  createdAt    DateTime     @default(now())
-}
-
-model Certificate {
-  id           String       @id @default(cuid())
-  number       Int          @unique
-  shares       Int
-  ownerId      String?
-  owner        User?        @relation(fields: [ownerId], references: [id])
-  listings     Listing[]
-  transfers    Transfer[]   @relation("Certificate")
-  createdAt    DateTime     @default(now())
-}
-
-model Listing {
   id            String        @id @default(cuid())
-  certificateId String
-  certificate   Certificate   @relation(fields: [certificateId], references: [id])
-  sellerId      String
-  seller        User          @relation(fields: [sellerId], references: [id])
-  priceCents    Int
-  status        ListingStatus @default(OPEN)
-  bids          Bid[]
-  transfers     Transfer[]
+  email         String?       @unique
+  name          String
+  passwordHash  String
+  role          Role          @default(HOUDER)
+  holderNumber  Int?          @unique
+  certificates  Certificate[]
+  orders        Order[]
+  transactions  Transaction[]
+  transfersVan  Transfer[]    @relation("VanUser")
+  transfersNaar Transfer[]    @relation("NaarUser")
   createdAt     DateTime      @default(now())
 }
 
-model Bid {
-  id         String    @id @default(cuid())
-  listingId  String
-  listing    Listing   @relation(fields: [listingId], references: [id])
-  buyerId    String
-  buyer      User      @relation(fields: [buyerId], references: [id])
-  amountCents Int
-  status     BidStatus @default(OPEN)
-  createdAt  DateTime  @default(now())
+model Certificate {
+  id        String     @id @default(cuid())
+  number    Int        @unique
+  ownerId   String?
+  owner     User?      @relation(fields: [ownerId], references: [id])
+  transfers Transfer[]
+  createdAt DateTime   @default(now())
+}
+
+model Auction {
+  id                    String        @id @default(cuid())
+  title                 String
+  startAt               DateTime?
+  deadlineAt            DateTime?
+  determinedAt          DateTime?
+  settledAt             DateTime?
+  minPriceCents         Int?
+  maxPriceCents         Int?
+  transactionPriceCents Int?
+  status                AuctionStatus @default(VOORBEREIDING)
+  orders                Order[]
+  transactions          Transaction[]
+  transfers             Transfer[]
+  createdAt             DateTime      @default(now())
+}
+
+model Order {
+  id           String        @id @default(cuid())
+  auctionId    String
+  auction      Auction       @relation(fields: [auctionId], references: [id])
+  userId       String
+  user         User          @relation(fields: [userId], references: [id])
+  side         OrderSide
+  type         OrderType
+  priceCents   Int?
+  quantity     Int
+  transactions Transaction[]
+  createdAt    DateTime      @default(now())
+}
+
+model Transaction {
+  id         String   @id @default(cuid())
+  auctionId  String
+  auction    Auction  @relation(fields: [auctionId], references: [id])
+  orderId    String?
+  order      Order?   @relation(fields: [orderId], references: [id])
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  side       OrderSide
+  quantity   Int
+  priceCents Int
 }
 
 model Transfer {
-  id             String         @id @default(cuid())
-  certificateId  String
-  certificate    Certificate    @relation("Certificate", fields: [certificateId], references: [id])
-  fromUserId     String
-  from           User           @relation("VanUser", fields: [fromUserId], references: [id])
-  toUserId       String
-  to             User           @relation("NaarUser", fields: [toUserId], references: [id])
-  listingId      String?
-  listing        Listing?       @relation(fields: [listingId], references: [id])
-  priceCents     Int
-  status         TransferStatus @default(TER_GOEDKEURING)
-  createdAt      DateTime       @default(now())
-  decidedAt      DateTime?
+  id            String      @id @default(cuid())
+  certificateId String
+  certificate   Certificate @relation(fields: [certificateId], references: [id])
+  fromUserId    String
+  from          User        @relation("VanUser", fields: [fromUserId], references: [id])
+  toUserId      String
+  to            User        @relation("NaarUser", fields: [toUserId], references: [id])
+  auctionId     String?
+  auction       Auction?    @relation(fields: [auctionId], references: [id])
+  priceCents    Int
+  createdAt     DateTime    @default(now())
 }

@@ -8,9 +8,10 @@ const MAX_AGE = 60 * 60 * 24 * 7;
 
 export type SessionUser = {
   id: string;
-  email: string;
+  email: string | null;
   name: string;
-  role: "ADMIN" | "AANDEELHOUDER";
+  role: "ADMIN" | "HOUDER";
+  holderNumber: number | null;
 };
 
 function sign(value: string): string {
@@ -55,7 +56,13 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   }
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) return null;
-  return { id: user.id, email: user.email, name: user.name, role: user.role };
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    holderNumber: user.holderNumber,
+  };
 }
 
 export function formatEuro(cents: number): string {
