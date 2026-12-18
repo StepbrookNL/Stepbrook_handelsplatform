@@ -143,6 +143,9 @@ export async function bepaalTransacties(
       error: "De sluitingsdatum is nog niet verstreken. Pas zo nodig de sluitingsdatum aan.",
     };
   }
+  if (veiling.minPriceCents === null || veiling.maxPriceCents === null) {
+    return { error: "De veilingprijzen zijn niet ingesteld." };
+  }
 
   const orders: VeilingOrder[] = veiling.orders.map((o) => ({
     id: o.id,
@@ -152,11 +155,14 @@ export async function bepaalTransacties(
     priceCents: o.priceCents,
     quantity: o.quantity,
   }));
-  const resultaat = matchVeiling(orders);
+  const resultaat = matchVeiling(orders, {
+    minPriceCents: veiling.minPriceCents,
+    maxPriceCents: veiling.maxPriceCents,
+  });
   if (!resultaat) {
     return {
       error:
-        "Er is geen evenwichtsprijs bereikbaar: het aanbod blijft bij elk prijsniveau groter dan de vraag. Er zijn geen transacties bepaald.",
+        "Er kan geen evenwichtsprijs worden bereikt; volgens de veilingregels wordt de veiling gesloten zonder transacties.",
     };
   }
 
