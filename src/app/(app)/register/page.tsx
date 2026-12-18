@@ -1,6 +1,14 @@
+import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
+import { getSessionUser } from "@/lib/auth";
+import { formatCertificaatNummers } from "@/lib/format";
 
 export default async function RegisterPage() {
+  const user = await getSessionUser();
+  if (!user) return null;
+  if (user.role !== "ADMIN") {
+    redirect("/dashboard");
+  }
   const gebruikers = await prisma.user.findMany({
     where: { holderNumber: { not: null } },
     include: { certificates: { orderBy: { number: "asc" } } },
@@ -33,7 +41,7 @@ export default async function RegisterPage() {
                   <td className="px-4 py-3">{gebruiker.certificates.length}</td>
                   <td className="px-4 py-3 font-mono text-xs">
                     {gebruiker.certificates.length > 0
-                      ? gebruiker.certificates.map((c) => c.number).join(", ")
+                      ? formatCertificaatNummers(gebruiker.certificates.map((c) => c.number))
                       : "—"}
                   </td>
                 </tr>

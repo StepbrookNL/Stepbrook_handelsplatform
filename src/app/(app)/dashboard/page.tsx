@@ -2,6 +2,7 @@ import Link from "next/link";
 import { annuleerOrder } from "@/app/actions/orders";
 import { prisma } from "@/lib/db";
 import { getSessionUser, formatEuro } from "@/lib/auth";
+import { formatCertificaatNummers } from "@/lib/format";
 import { zijdeLabels, typeLabels } from "@/lib/status";
 
 export default async function DashboardPage() {
@@ -51,7 +52,7 @@ export default async function DashboardPage() {
               Totaal {certificaten.length} certificaten:
             </p>
             <p className="mt-2 font-mono text-sm">
-              {certificaten.map((c) => c.number).join(", ")}
+              {formatCertificaatNummers(certificaten.map((c) => c.number))}
             </p>
           </div>
         )}

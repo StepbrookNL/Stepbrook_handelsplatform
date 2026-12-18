@@ -7,6 +7,11 @@ export type VeilingOrder = {
   quantity: number;
 };
 
+export type VeilingGrenzen = {
+  minPriceCents: number;
+  maxPriceCents: number;
+};
+
 export type OrderToewijzing = { order: VeilingOrder; quantity: number };
 
 export type VeilingResultaat = {
@@ -22,17 +27,24 @@ function som(orders: VeilingOrder[]): number {
 }
 
 /**
- * Bepaalt de evenwichtsprijs volgens het veilingproces:
- * - Start bij de hoogste minimumprijs van de verkopers. Is daar voldoende
- *   vraag (prijzige kooporders met maximumprijs >= p, plus bestensorders),
- *   dan is p de transactieprijs en wordt het volledige aanbod verkocht.
- * - Anders blijven de certificaten op dat prijsniveau onverkocht en wordt
- *   hetzelfde herhaald op het volgende (lagere) prijsniveau.
- * - Bestaan er geen verkooporders met prijs, dan wordt het hoogste
- *   koopniveau geprobeerd waarop de vraag het bestens-aanbod volledig dekt.
- * - Komt geen enkel niveau tot evenwicht, dan is er geen transactie.
+ * Bepaalt de transactieprijs volgens de veilingregels (regel 6):
+ * - Alleen bestensorders aan beide zijden (6d): de transactieprijs volgt uit
+ *   de formule min + vraag/(vraag+aanbod) * (max - min), afgerond op centen.
+ * - Alleen bestens verkooporders (6b): de hoogste door kopers opgegeven
+ *   maximumprijs waarbij al het aanbod verkocht kan worden.
+ * - Alleen bestens kooporders (6c): de laagste door verkopers opgegeven
+ *   minimumprijs waarbij de volledige vraag gevuld kan worden.
+ * - In alle andere gevallen (6e-f): start bij de hoogste verkopersminimumprijs.
+ *   Is de vraag op dat niveau groter dan of gelijk aan het aanbod op dat
+ *   niveau, dan is dat de transactieprijs; anders blijven de certificaten op
+ *   dat niveau onverkocht en herhaalt het proces zich op het volgende niveau.
+ * - Kan er geen evenwicht worden bereikt, dan wordt de veiling gesloten
+ *   zonder transacties (regel 5 en 6g): het resultaat is null.
  */
-export function matchVeiling(orders: VeilingOrder[]): VeilingResultaat | null {
+export function matchVeiling(
+  orders: VeilingOrder[],
+  grenzen: VeilingGrenzen
+): VeilingResultaat | null {
   const verkopen = orders.filter((o) => o.side === "VERKOOP");
   const kopen = orders.filter((o) => o.side === "KOOP");
   const bestensVerkoop = som(verkopen.filter((o) => o.type === "BESTENS"));
@@ -44,29 +56,57 @@ export function matchVeiling(orders: VeilingOrder[]): VeilingResultaat | null {
     (o) => o.type === "PRIJS" && o.priceCents !== null
   );
 
+  // Regel 5: zonder vraag of zonder aanbod wordt de veiling direct gesloten.
+  if (verkopen.length === 0 || kopen.length === 0) return null;
+  if (som(verkopen) === 0 || som(kopen) === 0) return null;
+
   const vraagOp = (p: number) =>
     som(prijsKopen.filter((o) => (o.priceCents ?? 0) >= p)) + bestensKoop;
   const aanbodOp = (p: number) =>
     som(prijsVerkopen.filter((o) => (o.priceCents ?? 0) <= p)) + bestensVerkoop;
 
-  const verkoopNiveaus = [
+  const verkoopNiveausAflopend = [
     ...new Set(prijsVerkopen.map((o) => o.priceCents ?? 0)),
+  ].sort((a, b) => b - a);
+  const koopNiveausAflopend = [
+    ...new Set(prijsKopen.map((o) => o.priceCents ?? 0)),
   ].sort((a, b) => b - a);
 
   let prijs: number | null = null;
-  for (const p of verkoopNiveaus) {
-    if (vraagOp(p) >= aanbodOp(p)) {
-      prijs = p;
-      break;
-    }
-  }
 
-  if (prijs === null && prijsVerkopen.length === 0 && bestensVerkoop > 0) {
-    const koopNiveaus = [...new Set(prijsKopen.map((o) => o.priceCents ?? 0))].sort(
-      (a, b) => b - a
+  if (prijsVerkopen.length === 0 && prijsKopen.length === 0) {
+    // Regel 6d: alleen bestensorders aan beide zijden.
+    const totaal = bestensVerkoop + bestensKoop;
+    if (totaal === 0) return null;
+    const fractie = bestensKoop / totaal;
+    prijs = Math.round(
+      grenzen.minPriceCents +
+        fractie * (grenzen.maxPriceCents - grenzen.minPriceCents)
     );
-    for (const p of koopNiveaus) {
+  } else if (prijsVerkopen.length === 0) {
+    // Regel 6b: alleen bestens verkooporders; hoogste koopniveau waarbij
+    // al het aanbod verkocht kan worden.
+    for (const p of koopNiveausAflopend) {
       if (vraagOp(p) >= bestensVerkoop) {
+        prijs = p;
+        break;
+      }
+    }
+  } else if (prijsKopen.length === 0) {
+    // Regel 6c: alleen bestens kooporders; laagste verkopersniveau waarbij
+    // de volledige vraag gevuld kan worden.
+    const verkoopNiveausOplopend = [...verkoopNiveausAflopend].reverse();
+    for (const p of verkoopNiveausOplopend) {
+      if (aanbodOp(p) >= bestensKoop) {
+        prijs = p;
+        break;
+      }
+    }
+  } else {
+    // Regel 6e-f: hoogste minimumprijs eerst; bij geen evenwicht blijft het
+    // aanbod op dat niveau onverkocht en volgt het volgende niveau.
+    for (const p of verkoopNiveausAflopend) {
+      if (vraagOp(p) >= aanbodOp(p)) {
         prijs = p;
         break;
       }
@@ -75,80 +115,94 @@ export function matchVeiling(orders: VeilingOrder[]): VeilingResultaat | null {
 
   if (prijs === null) return null;
 
-  const quantity = aanbodOp(prijs);
-
-  const verkopenToewijzing: OrderToewijzing[] = verkopen
-    .filter(
-      (o) => o.type === "BESTENS" || (o.type === "PRIJS" && (o.priceCents ?? 0) <= prijs)
-    )
-    .map((o) => ({ order: o, quantity: o.quantity }));
-
-  const gekwalificeerdeKopen = kopen.filter(
-    (o) => o.type === "BESTENS" || (o.type === "PRIJS" && (o.priceCents ?? 0) >= prijs)
+  // Regel 6i: alleen partijen die aan de prijsvoorwaarden voldoen doen mee;
+  // bestensorders worden gelijk behandeld aan orders met prijs (6h).
+  const gekwalificeerdeVerkopen = verkopen.filter(
+    (o) =>
+      o.type === "BESTENS" || (o.type === "PRIJS" && (o.priceCents ?? 0) <= prijs)
   );
-  const kopenToewijzing = verdeelOnderKopers(quantity, gekwalificeerdeKopen);
-  const toegewezen = kopenToewijzing.reduce((totaal, t) => totaal + t.quantity, 0);
+  const gekwalificeerdeKopen = kopen.filter(
+    (o) =>
+      o.type === "BESTENS" || (o.type === "PRIJS" && (o.priceCents ?? 0) >= prijs)
+  );
+  const totaalAanbod = som(gekwalificeerdeVerkopen);
+  const totaalVraag = som(gekwalificeerdeKopen);
+  const quantity = Math.min(totaalAanbod, totaalVraag);
+
+  // Regel 6j: gelijk aantal — iedereen volledig. Regel 6k-o: meer vraag dan
+  // aanbod — gelijkmatige verdeling en loting onder de kopers. Regel 6p-t:
+  // meer aanbod dan vraag — gelijkmatige verdeling en loting onder de
+  // verkopers.
+  const verkopenToewijzing = verdeelGelijkmatig(quantity, gekwalificeerdeVerkopen);
+  const kopenToewijzing = verdeelGelijkmatig(quantity, gekwalificeerdeKopen);
+  const toegewezenKopen = kopenToewijzing.reduce(
+    (totaal, t) => totaal + t.quantity,
+    0
+  );
 
   return {
     priceCents: prijs,
     quantity,
     verkopen: verkopenToewijzing,
     kopen: kopenToewijzing,
-    restNaLoting: quantity - toegewezen,
+    restNaLoting: quantity - toegewezenKopen,
   };
 }
 
 /**
- * Verdeelt een aantal certificaten over de kopers volgens de regels:
- * 9. basisbedrag = naar beneden afgerond (totaal / aantal kopers), per koper
- *    begrensd op zijn gevraagde aantal;
- * 10. vrijgekomen certificaten worden gelijkmatig verdeeld, extra certificaten
- *     alleen zolang alle resterende kopers er nog eentje extra kunnen krijgen;
- * 11. wat overblijft wordt bij loting toegekend, maximaal één per koper;
- *     een gelotte koper wordt uitgesloten van volgende lotingen.
+ * Verdeelt een aantal certificaten over de deelnemers (kopers of verkopers)
+ * volgens de veilingregels:
+ * - basisbedrag = naar beneden afgerond (totaal / aantal deelnemers), per
+ *   deelnemer begrensd op zijn eigen aantal (regel 6l-m en 6q-r);
+ * - vrijgekomen certificaten worden gelijkmatig verdeeld, extra certificaten
+ *   alleen zolang alle resterende deelnemers er nog eentje extra kunnen
+ *   krijgen (regel 6n en 6s);
+ * - wat overblijft wordt bij loting toegekend, maximaal één per deelnemer;
+ *   een gelotte deelnemer wordt uitgesloten van volgende lotingen (regel 6o
+ *   en 6t).
  */
-function verdeelOnderKopers(
+function verdeelGelijkmatig(
   totaal: number,
   orders: VeilingOrder[]
 ): OrderToewijzing[] {
   const groepen = new Map<
     string,
-    { userId: string; orders: VeilingOrder[]; gevraagd: number; toegewezen: number }
+    { userId: string; orders: VeilingOrder[]; eigen: number; toegewezen: number }
   >();
   for (const order of orders) {
     let groep = groepen.get(order.userId);
     if (!groep) {
-      groep = { userId: order.userId, orders: [], gevraagd: 0, toegewezen: 0 };
+      groep = { userId: order.userId, orders: [], eigen: 0, toegewezen: 0 };
       groepen.set(order.userId, groep);
     }
     groep.orders.push(order);
-    groep.gevraagd += order.quantity;
+    groep.eigen += order.quantity;
   }
-  const kopers = [...groepen.values()];
-  if (kopers.length === 0) return [];
+  const deelnemers = [...groepen.values()];
+  if (deelnemers.length === 0) return [];
 
   let rest = totaal;
 
-  const basis = Math.floor(totaal / kopers.length);
-  for (const koper of kopers) {
-    const toewijzing = Math.min(basis, koper.gevraagd);
-    koper.toegewezen = toewijzing;
+  const basis = Math.floor(totaal / deelnemers.length);
+  for (const deelnemer of deelnemers) {
+    const toewijzing = Math.min(basis, deelnemer.eigen);
+    deelnemer.toegewezen = toewijzing;
     rest -= toewijzing;
   }
 
   const gelot = new Set<string>();
   while (true) {
-    const resterend = kopers.filter((k) => k.toegewezen < k.gevraagd);
+    const resterend = deelnemers.filter((d) => d.toegewezen < d.eigen);
     if (resterend.length === 0 || rest < resterend.length) break;
-    for (const koper of resterend) {
-      koper.toegewezen += 1;
+    for (const deelnemer of resterend) {
+      deelnemer.toegewezen += 1;
       rest -= 1;
     }
   }
 
   while (rest > 0) {
-    const kandidaten = kopers.filter(
-      (k) => k.toegewezen < k.gevraagd && !gelot.has(k.userId)
+    const kandidaten = deelnemers.filter(
+      (d) => d.toegewezen < d.eigen && !gelot.has(d.userId)
     );
     if (kandidaten.length === 0) break;
     const winnaar = kandidaten[Math.floor(Math.random() * kandidaten.length)];
@@ -158,9 +212,9 @@ function verdeelOnderKopers(
   }
 
   const resultaat: OrderToewijzing[] = [];
-  for (const koper of kopers) {
-    let resterend = koper.toegewezen;
-    const gesorteerd = [...koper.orders].sort((a, b) => {
+  for (const deelnemer of deelnemers) {
+    let resterend = deelnemer.toegewezen;
+    const gesorteerd = [...deelnemer.orders].sort((a, b) => {
       if (a.type !== b.type) return a.type === "PRIJS" ? -1 : 1;
       return (b.priceCents ?? 0) - (a.priceCents ?? 0);
     });

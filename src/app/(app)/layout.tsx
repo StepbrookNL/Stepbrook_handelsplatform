@@ -11,7 +11,8 @@ export default async function AppLayout({
   const links = [
     { href: "/dashboard", label: "Dashboard" },
     { href: "/veilingen", label: "Veilingen" },
-    { href: "/register", label: "Register" },
+    { href: "/veilingregels", label: "Veilingregels" },
+    ...(user.role === "ADMIN" ? [{ href: "/register", label: "Register" }] : []),
     ...(user.role === "ADMIN" ? [{ href: "/beheer", label: "Beheer" }] : []),
   ];
   return (

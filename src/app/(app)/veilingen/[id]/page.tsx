@@ -190,6 +190,17 @@ export default async function VeilingDetailPage({
       {isAdmin && veiling.status === "GEOPEND" && (
         <section className="rounded-lg border border-amber-200 bg-amber-50 p-4">
           <h2 className="font-semibold">Beheer van de geopende veiling</h2>
+          <p className="mt-2 text-sm">
+            <Link
+              href={`/veilingen/${veiling.id}/orders`}
+              className="font-medium underline"
+            >
+              Ingelegde orders bekijken
+            </Link>{" "}
+            <span className="text-slate-600">
+              ({veiling.orders.length} order{veiling.orders.length === 1 ? "" : "s"})
+            </span>
+          </p>
           <div className="mt-4 grid grid-cols-1 gap-6 md:grid-cols-2">
             <div>
               <p className="text-sm text-slate-600">
