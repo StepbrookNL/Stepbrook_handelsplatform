@@ -68,21 +68,26 @@ data en een minimumprijs en maximumprijs per certificaat:
 ## Technologie
 
 - Next.js 15 (App Router, server actions) + TypeScript
-- Prisma met SQLite (eenvoudig te vervangen door PostgreSQL)
+- Prisma met PostgreSQL (gehost bij bijv. Neon of Supabase; geschikt voor
+  Vercel)
 - Tailwind CSS 4
 - Sessies via ondertekende httpOnly-cookie, wachtwoorden gehasht met bcrypt
 
 ## Aan de slag
 
+Maak eerst een PostgreSQL-database aan (bijv. gratis bij
+[Neon](https://neon.tech)) en kopieer `.env.example` naar `.env` met daarin
+het verbindingsadres:
+
 ```bash
+cp .env.example .env   # vul DATABASE_URL en SESSION_SECRET in
 npm install
 npm run db:push
-npm run db:seed
+npm run db:seed        # demo-data; voor productie: zie "Livegang op Vercel"
 npm run dev
 ```
 
-Bij een bestaande oude database (vóór het veilingproces) of om schoon te
-beginnen:
+Om schoon te beginnen (leegt de database en laadt de demo-data):
 
 ```bash
 npm run db:reset
@@ -90,7 +95,7 @@ npm run db:reset
 
 Open daarna http://localhost:3000.
 
-## Demo-accounts
+## Demo-accounts (alleen na `db:seed`)
 
 | Rol            | E-mailadres           | Wachtwoord | Houdersnummer |
 | -------------- | --------------------- | ---------- | ------------- |
@@ -99,15 +104,56 @@ Open daarna http://localhost:3000.
 | Certificaathouder | sanne@voorbeeld.nl | welkom123  | 2             |
 | Certificaathouder | piet@voorbeeld.nl  | welkom123  | 3             |
 
+**Gebruik deze accounts nooit in productie.** Op productie maak je uitsluitend
+een beheerder aan met `db:seed:prod` (zie hieronder); houders en hun
+wachtwoorden legt de beheerder daarna zelf vast via Beheer → Certificaathouders.
+
+## Livegang op Vercel
+
+1. **Merge de code naar `main`** en zorg dat je bent ingelogd bij
+   [Vercel](https://vercel.com) met het GitHub-account van StepbrookNL.
+2. **Database aanmaken**: maak bij [Neon](https://neon.tech) een project aan en
+   kopieer de verbindingsstring (`postgresql://...?sslmode=require`). Gebruik
+   de *pooled connection string* voor de applicatie.
+3. **Databasestructuur en beheerder aanmaken** (eenmalig, vanaf je eigen
+   computer met de repository):
+   ```bash
+   DATABASE_URL="postgresql://..." npx prisma db push
+   DATABASE_URL="postgresql://..." \
+     ADMIN_EMAIL="beheerder@stepbrook.nl" \
+     ADMIN_PASSWORD="<sterk wachtwoord, min. 12 tekens>" \
+     npm run db:seed:prod
+   ```
+   Dit maakt uitsluitend de beheerder aan — geen demodata.
+4. **Project importeren in Vercel**: Add New → Project → importeer
+   `StepbrookNL/Stepbrook_handelsplatform`. Vercel herkent Next.js
+   automatisch; er is geen extra buildconfiguratie nodig.
+5. **Omgevingsvariabelen** instellen bij Settings → Environment Variables
+   (voor Production, Preview en Development):
+   - `DATABASE_URL` — de Neon-verbindingsstring
+   - `SESSION_SECRET` — een sterk geheim, genereer met `openssl rand -hex 32`
+   Deploy daarna opnieuw (Deployments → Redeploy).
+6. **Domein koppelen**: Settings → Domains → voeg `stepbrook.nl` en
+   `www.stepbrook.nl` toe. Vercel toont dan de DNS-records die je bij je
+   domeinbeheerder moet invoeren, doorgaans:
+   - `A`-record: `@` → `76.76.21.21`
+   - `CNAME`-record: `www` → `cname.vercel-dns.com`
+   (Neem exact de waarden over die Vercel aangeeft.) HTTPS wordt automatisch
+   verzorgd zodra de DNS is doorgezet (meestal binnen enkele minuten tot
+   uren).
+7. **Controleer na livegang**: log in als beheerder, leg de echte
+   certificaathouders en certificaten vast via Beheer, en maak vóór elke
+   veiling een backup van de database (bij Neon via console of
+   `pg_dump`).
+
 ## Configuratie
 
-Zet in `.env`:
+Zet in `.env` (zie `.env.example`):
 
-- `DATABASE_URL` — Prisma-verbinding (standaard SQLite-bestand)
+- `DATABASE_URL` — PostgreSQL-verbindingsstring
 - `SESSION_SECRET` — geheim voor het ondertekenen van sessiecookies
   (verplicht een eigen sterk geheim in productie)
 
 Let op: deze applicatie is een startpunt. Voor productiegebruik horen onder
-meer een notariële vastlegging van overdrachten, identiteitscontrole en een
-productiedatabase toegevoegd te worden, conform de statuten van de
-vennootschap en toepasselijk recht.
+meer een notariële vastlegging van overdrachten en identiteitscontrole, conform
+de statuten van de vennootschap en toepasselijk recht.

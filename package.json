@@ -9,6 +9,7 @@
     "postinstall": "prisma generate",
     "db:push": "prisma db push",
     "db:seed": "node prisma/seed.js",
+    "db:seed:prod": "node prisma/seed-productie.js",
     "db:reset": "node prisma/reset.js"
   },
   "prisma": {
